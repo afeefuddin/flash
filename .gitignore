@@ -1,0 +1,6 @@
+.DS_Store
+._*
+xcuserdata/
+DerivedData/
+build/
+/Flash.app
