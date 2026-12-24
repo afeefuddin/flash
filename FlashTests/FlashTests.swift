@@ -26,11 +26,12 @@ import Testing
     /// A stuck disk must cost one process, not one more every refresh.
     @Test func stalledFolderFailsFastInsteadOfPilingUp() async throws {
         let folder = Place(NSTemporaryDirectory()), clock = ContinuousClock(), start = clock.now
-        let hang = ["-c", "alias.hang=!sleep 3", "hang"]
-        await #expect(throws: CommandError.self) { try await Git.run(hang, in: folder, timeout: 0.3) }
+        // Ignores being stopped, as a command blocked on a disk does.
+        let hang = ["-c", "alias.hang=!trap '' TERM; sleep 5", "hang"]
+        await #expect(throws: CommandError.self) { try await Git.run(hang, in: folder, timeout: 1) }
         await #expect(throws: CommandError.self) { try await Git.run(["--version"], in: folder) }
-        #expect(clock.now - start < .seconds(2))
-        try await Task.sleep(for: .seconds(4))
+        #expect(clock.now - start < .seconds(4))
+        try await Task.sleep(for: .seconds(6))
         #expect(try await Git.run(["--version"], in: folder).hasPrefix("git version"))
     }
 

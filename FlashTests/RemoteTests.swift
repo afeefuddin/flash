@@ -19,6 +19,42 @@ import Testing
         for text in ["", "-oProxyCommand=x", "a b", "me@-x", "box;ls"] { #expect(read(text) == nil) }
     }
 
+    @Test func knowsWhenSigningInHelps() {
+        func helps(_ message: String) -> Bool { SSH.failure(message, host: "me@box").needsSignIn }
+        #expect(helps("me@box: Permission denied (publickey,password)."))
+        #expect(helps("Host key verification failed."))
+        #expect(!helps("ssh: connect to host box port 22: Connection refused"))
+        // Nobody should be talked into trusting a machine that has changed.
+        #expect(!helps("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."))
+    }
+
+    @Test func recognisesWhatSSHAsks() {
+        #expect(Question("me@box's password: ").kind == .password)
+        #expect(Question("(me@box) Password: ").kind == .password)
+        #expect(Question("Enter passphrase for key '/Users/me/.ssh/id_ed25519': ").kind == .passphrase(key: "/Users/me/.ssh/id_ed25519"))
+        #expect(Question("The authenticity of host 'box (1.2.3.4)' can't be established.\nED25519 key fingerprint is: SHA256:abc/+1\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ").kind == .identity(fingerprint: "SHA256:abc/+1"))
+        #expect(Question("ED25519 key fingerprint is SHA256:abc.\n(yes/no)? ").kind == .identity(fingerprint: "SHA256:abc"))
+        // These show ssh's own words, since a login password would be the wrong answer.
+        for text in ["(me@box) Verification code: ", "(me@box) New password: ", "Enter PIN for ED25519-SK key /k: "] { #expect(Question(text).kind == .other) }
+    }
+
+    @Test func addsAKeyWithoutDisturbingOthers() async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "flash home \(UUID())"), file = home.appending(path: ".ssh/authorized_keys")
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        func add(_ key: String) async throws {
+            _ = try await Shell.run(["/bin/dash", "-c", SignIn.addKeyScript, "flash", key], at: Place("/"), environment: ["HOME": home.path])
+        }
+        try await add("ssh-ed25519 AAA me@mac")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "ssh-ed25519 AAA me@mac\n")
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        // A last line without a line break must not run into the new key.
+        try "ssh-rsa BBB other".write(to: file, atomically: true, encoding: .utf8)
+        try await add("ssh-ed25519 AAA me@mac")
+        try await add("ssh-ed25519 AAA me@mac")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "ssh-rsa BBB other\nssh-ed25519 AAA me@mac\n")
+    }
+
     @Test func quotingSurvivesAShell() async throws {
         let words = ["it's", "a  b", "$HOME `id`", "\"q\"", "*", ""]
         let line = (["printf", "[%s]"] + words).map(Shell.quoted).joined(separator: " ")
@@ -92,9 +128,11 @@ import Testing
 
         // The server
         let port = Int.random(in: 20000..<50000), host = "flashtest\(port)"
-        for key in ["server", "client"] { try await local("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", root.appending(path: key).path) }
-        try write("Port \(port)\nListenAddress 127.0.0.1\nHostKey \(root.path)/server\nAuthorizedKeysFile \(root.path)/client.pub\nPidFile none\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n", "sshd")
-        try write("Host \(host)\n  HostName 127.0.0.1\n  Port \(port)\n  IdentityFile \(root.path)/client\n  IdentitiesOnly yes\n  UserKnownHostsFile \(root.path)/known\n", "config")
+        for (key, passphrase) in ["server": "", "client": "", "locked": "it's $HOME"] { try await local("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", passphrase, "-f", root.appending(path: key).path) }
+        try write("Port \(port)\nListenAddress 127.0.0.1\nHostKey \(root.path)/server\nAuthorizedKeysFile \(root.path)/client.pub \(root.path)/locked.pub\nPidFile none\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n", "sshd")
+        // Never the user's agent, or the test key would be added to it.
+        let settings = "HostName 127.0.0.1\n  Port \(port)\n  IdentitiesOnly yes\n  IdentityAgent none\n  UserKnownHostsFile \(root.path)/known"
+        try write("Host \(host)\n  \(settings)\n  IdentityFile \(root.path)/client\nHost locked\(port)\n  \(settings)\n  IdentityFile \(root.path)/locked\n", "config")
         let server = Process()
         server.executableURL = URL(filePath: "/usr/sbin/sshd")
         server.arguments = ["-D", "-f", root.appending(path: "sshd").path, "-E", root.appending(path: "log").path]
@@ -108,9 +146,25 @@ import Testing
         do {
             _ = try await Shell.run(["true"], at: Place("/", on: host))
             Issue.record("Trusted an unknown host key")
-        } catch { #expect(error.localizedDescription.contains("didn’t let Flash in")) }
-        let key = try String(contentsOf: root.appending(path: "server.pub"), encoding: .utf8).split(separator: " ")
-        try write("[127.0.0.1]:\(port) \(key[0]) \(key[1])\n", "known")
+        } catch { #expect((error as? CommandError)?.needsSignIn == true) }
+
+        // Declining ends it there, and trusts nothing.
+        await #expect(throws: CancellationError.self) { try await SignIn.start(on: host) { _ in nil } }
+        #expect(!files.fileExists(atPath: root.path + "/known"))
+        // The same goes for walking away before anything was asked.
+        let abandoned = Task { try await SignIn.start(on: host) { _ in Issue.record("Asked after being cancelled"); return nil } }
+        abandoned.cancel()
+        await #expect(throws: CancellationError.self) { try await abandoned.value }
+
+        // The identity is asked about once. A wrong passphrase is asked for again.
+        var asked: [Question] = []
+        try await SignIn.start(on: "locked\(port)") { question in
+            asked.append(question)
+            return if case .identity = question.kind { "yes" } else { question.isRepeat ? "it's $HOME" : "wrong" }
+        }
+        #expect(asked.count == 3 && asked.dropFirst().allSatisfy { $0.text.hasPrefix("Enter passphrase") } && asked.map(\.isRepeat) == [false, false, true])
+        #expect(try await Shell.run(["echo", "hi"], at: Place("", on: "locked\(port)")) == "hi\n")
+        _ = try? await Shell.run(SSH.command([], on: "locked\(port)").dropLast() + ["-O", "exit"], at: Place("/"))
 
         // A repository with a worktree whose path needs quoting
         let main = Place(root.path + "/it's main", on: host), side = root.path + "/side tree"

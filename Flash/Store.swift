@@ -40,7 +40,7 @@ final class Store {
 
     private(set) var worktrees: [Project.ID: [Worktree]] = [:]
     private(set) var trunks: [Project.ID: String] = [:]
-    private(set) var failures: [Project.ID: String] = [:]
+    private(set) var failures: [Project.ID: any Error] = [:]
     private(set) var statuses: [Worktree.ID: GitStatus] = [:]
     private(set) var activities: [Worktree.ID: Activity] = [:]
     private(set) var responses: [Endpoint: Response] = [:]
@@ -241,7 +241,7 @@ final class Store {
         } catch {
             guard projects.contains(project) else { return }
             worktrees[project.id] = []
-            failures[project.id] = error.localizedDescription
+            failures[project.id] = error
         }
     }
 

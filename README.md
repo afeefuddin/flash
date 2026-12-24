@@ -1,8 +1,8 @@
+<img src="docs/hero.png" alt="Flash showing a project's worktrees as branches, with CPU, memory, ports and response times for the ones that are running">
+
 # Flash
 
 A Mac menu bar app that shows every Git worktree in your projects, what's running in each one, and how fast.
-
-<img src="docs/screenshot.png" width="560" alt="Flash showing a project's worktrees as branches, with CPU, memory, ports and response times">
 
 ## What it does
 
@@ -13,9 +13,19 @@ A Mac menu bar app that shows every Git worktree in your projects, what's runnin
 - Discards changes, deletes worktrees, and finds finished ones to clean up. It always asks first.
 - Works with folders on other machines over SSH, with nothing to install there.
 
+## Install
+
+You need macOS 15 or later.
+
+1. Download `Flash.zip` from the [latest release](https://github.com/afeefuddin/flash/releases/latest), unzip it, and move Flash to your Applications folder.
+2. Open Flash. macOS will block it, because the app isn't notarized by Apple.
+3. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once per download.
+
+Flash lives in the menu bar and has no Dock icon.
+
 ## Build
 
-You need macOS 15 or later and a recent version of Xcode.
+You need a recent version of Xcode.
 
 ```sh
 git clone https://github.com/afeefuddin/flash.git
@@ -24,7 +34,7 @@ xcodebuild -project Flash.xcodeproj -scheme Flash -configuration Release -derive
 open build/Build/Products/Release/Flash.app
 ```
 
-Or open `Flash.xcodeproj` in Xcode and press Run. Flash lives in the menu bar and has no Dock icon.
+Or open `Flash.xcodeproj` in Xcode and press Run.
 
 To run the tests:
 
@@ -34,8 +44,9 @@ xcodebuild -project Flash.xcodeproj -scheme Flash -destination 'platform=macOS' 
 
 ## Folders over SSH
 
-Click **+**, then **Folder over SSH…**, and pick a server from your SSH config or type `user@server`.
+Click **+**, then **Folder on a Server…**, and pick a server from your SSH config or type `user@server`.
 
-- Flash uses your own SSH keys and settings. It can't type passwords or accept a new host key, so connect once in a terminal first.
+- Flash uses your own SSH keys and settings. When ssh needs a passphrase, password, one-time code, or your OK to trust a new server, Flash asks you in the panel and never saves the answer.
+- If a server only knows your password, Flash uses it once to add your public key there, as `ssh-copy-id` does.
 - The server needs `git`, and `curl` for response times.
 - Servers are contacted only while the panel is open. A port you've opened in your browser keeps its tunnel until you close it or quit Flash.

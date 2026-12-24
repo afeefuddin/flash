@@ -2,7 +2,8 @@ import SwiftUI
 
 /// What the panel shows in place of the map. Pages rather than sheets, which would close a menu bar panel.
 enum Page {
-    case addRemote
+    /// With a host, only signs in to it again.
+    case addRemote(signInTo: String?)
     case detail(Worktree)
     case delete(candidates: [Worktree], preselectsSafeOnes: Bool)
     case discard(Worktree)
@@ -15,8 +16,8 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let alert = store.alert { banner(alert) }
-            if case .addRemote = page {
-                AddRemotePage(store: store) { page = nil }
+            if case .addRemote(let host) = page {
+                AddRemotePage(store: store, signInTo: host) { page = nil }
             } else if let project = store.selectedProject {
                 switch page {
                 case nil, .addRemote:
@@ -50,7 +51,7 @@ struct PanelView: View {
             Text("Add a Git repository to see its worktrees and what’s running in them.")
         } actions: {
             Button("Add Project…") { store.chooseProjects() }.buttonStyle(.borderedProminent)
-            Button("Add over SSH…") { page = .addRemote }
+            Button("Add from a Server…") { page = .addRemote(signInTo: nil) }
             Button("Quit Flash") { NSApp.terminate(nil) }.buttonStyle(.borderless)
         }
         .frame(height: 280)
@@ -86,6 +87,7 @@ struct PanelView: View {
                 Button("Quit Flash") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
             .labelStyle(.iconOnly)
+            .controlSize(.large)
             .menuIndicator(.hidden)
             .fixedSize()
         }
@@ -146,17 +148,16 @@ private struct ProjectBar: View {
             .scrollIndicators(.never)
             Menu("Add Project", systemImage: "plus") {
                 Button("Folder on This Mac…") { store.chooseProjects() }
-                Button("Folder over SSH…") { page = .addRemote }
+                Button("Folder on a Server…") { page = .addRemote(signInTo: nil) }
             }
             .labelStyle(.iconOnly)
-            .menuStyle(.borderlessButton)
+            .controlSize(.extraLarge)
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Add a project")
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider() }
     }
 }
@@ -169,8 +170,16 @@ private struct MapPage: View {
     var body: some View {
         let layout = ForkLayout(worktrees: store.worktrees[project.id] ?? [], statuses: store.statuses)
         if let failure = store.failures[project.id] {
-            ContentUnavailableView(project.host.map { "Can’t Open This Project on \($0)" } ?? "Can’t Read This Project", systemImage: "exclamationmark.triangle", description: Text(failure))
-                .frame(height: 240)
+            ContentUnavailableView {
+                Label(project.host.map { "Can’t Open This Project on \($0)" } ?? "Can’t Read This Project", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(failure.localizedDescription)
+            } actions: {
+                if let host = project.host, (failure as? CommandError)?.needsSignIn == true {
+                    Button("Sign In…") { page = .addRemote(signInTo: host) }.buttonStyle(.borderedProminent)
+                }
+            }
+            .frame(height: 240)
         } else if store.worktrees[project.id] == nil {
             ProgressView().frame(maxWidth: .infinity).frame(height: 240)
         } else if layout.worktrees.isEmpty {

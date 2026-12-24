@@ -25,6 +25,7 @@ struct Place: Hashable, Sendable {
 struct CommandError: LocalizedError {
     let message: String
     var isTimeout = false
+    var needsSignIn = false
     static let timeout = CommandError(message: "The disk holding this folder isn’t responding.", isTimeout: true)
     var errorDescription: String? { message }
 }
@@ -36,9 +37,9 @@ enum Shell {
 
     /// Reads are limited in time, because a stuck disk can block a command in a way that even killing it won't end.
     /// Until such a process exits, further calls for its folder fail at once instead of piling up behind it.
-    static func run(_ command: [String], at place: Place, timeout: TimeInterval? = 30) async throws -> String {
+    static func run(_ command: [String], at place: Place, environment: [String: String] = [:], timeout: TimeInterval? = 30) async throws -> String {
         guard !stalled.withLock({ $0.contains(place.id) }) else { throw CommandError.timeout }
-        guard let host = place.host else { return try await start(command, at: place, timeout: timeout) }
+        guard let host = place.host else { return try await start(command, at: place, environment: environment, timeout: timeout) }
         await SSH.gate.enter(host)
         do {
             let output = try await start(SSH.command(command, on: host), at: place, timeout: timeout)
@@ -50,7 +51,7 @@ enum Shell {
         }
     }
 
-    private static func start(_ command: [String], at place: Place, timeout: TimeInterval?) async throws -> String {
+    private static func start(_ command: [String], at place: Place, environment: [String: String] = [:], timeout: TimeInterval?) async throws -> String {
         let process = Process()
         let isFinished = Mutex(false)
         return try await withCheckedThrowingContinuation { continuation in
@@ -63,7 +64,7 @@ enum Shell {
                 return isFirst
             }
             DispatchQueue.global(qos: .utility).async {
-                let result = Result { try runBlocking(process, command, host: place.host) }
+                let result = Result { try runBlocking(process, command, environment, host: place.host) }
                 if !finish(result) { stalled.withLock { _ = $0.remove(place.id) } }
             }
             guard let timeout else { return }
@@ -77,9 +78,10 @@ enum Shell {
         }
     }
 
-    private static func runBlocking(_ process: Process, _ command: [String], host: String?) throws -> String {
+    private static func runBlocking(_ process: Process, _ command: [String], _ environment: [String: String], host: String?) throws -> String {
         process.executableURL = URL(filePath: command[0])
         process.arguments = Array(command.dropFirst())
+        if !environment.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
         let output = Pipe(), errors = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
@@ -134,9 +136,9 @@ enum SSH {
 
     static func destination(_ host: String) -> String { "ssh://\(host)" }
 
-    /// Nothing can answer a prompt here, so anything that needs one fails. That includes trusting a new host key.
-    static func options(sharesConnection: Bool) -> [String] {
-        var options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=2", "LogLevel=ERROR",
+    /// Unless `asks`, nothing can answer a prompt, so anything that needs one fails. That includes trusting a new host key.
+    static func options(sharesConnection: Bool, asks: Bool = false) -> [String] {
+        var options = ["BatchMode=\(asks ? "no" : "yes")", "ConnectTimeout=10", "ServerAliveInterval=10", "ServerAliveCountMax=2", "LogLevel=ERROR",
                        "RemoteCommand=none", "RequestTTY=no", "PermitLocalCommand=no", "ForwardAgent=no", "ForwardX11=no"]
         if !sharesConnection { options += ["ControlMaster=no", "ControlPath=none"] }
         // For running the tests against a throwaway server.
@@ -145,23 +147,35 @@ enum SSH {
     }
 
     /// Commands to a host share one connection, which closes a minute after the last of them.
-    static func command(_ command: [String], on host: String) -> [String] {
+    static func command(_ command: [String], on host: String, options extra: [String] = [], asks: Bool = false) -> [String] {
         let name = SHA256.hash(data: Data(host.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
         let folder = URL.cachesDirectory.appending(path: "app.flash.mac")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // Socket paths can't be much over 100 bytes, so this one is kept short.
         let socket = folder.appending(path: name).path(percentEncoded: false)
-        return ["/usr/bin/ssh"] + options(sharesConnection: true)
+        return ["/usr/bin/ssh"] + options(sharesConnection: true, asks: asks) + extra
             + ["-o", "ControlMaster=auto", "-o", "ControlPath=\"\(socket)\"", "-o", "ControlPersist=60", "-o", "ClearAllForwardings=yes"]
             + [destination(host), command.map(Shell.quoted).joined(separator: " ")]
     }
 
     static func failure(_ message: String, host: String) -> CommandError {
-        let needsPerson = ["Host key verification failed", "Permission denied", "passphrase", "Too many authentication"].contains { message.contains($0) }
-        let detail = message.split(separator: "\n").last.map { "\n\($0)" } ?? ""
-        return CommandError(message: needsPerson
-            ? "\(host) didn’t let Flash in. Connect to it once in a terminal, then try again.\(detail)"
-            : "Can’t reach \(host).\(detail)")
+        if message.contains("IDENTIFICATION HAS CHANGED") {
+            return CommandError(message: "\(host) isn’t the machine this Mac connected to before. It may have been reinstalled, or something may be posing as it. If you expected this, run ssh-keygen -R with its address in a terminal, then try again.")
+        }
+        // Each of these is ssh wanting an answer from someone, which `SignIn` can get.
+        if ["Host key verification failed", "Permission denied", "passphrase", "Too many authentication"].contains(where: { message.contains($0) }) {
+            return CommandError(message: "\(host) needs you to sign in.", needsSignIn: true)
+        }
+        return CommandError(message: "Can’t reach \(host).\(message.split(separator: "\n").last.map { "\n\($0)" } ?? "")")
+    }
+
+    /// What ssh makes of the user's config for this server, by lowercase option name.
+    static func settings(for host: String) async -> [String: [String]] {
+        let output = try? await Shell.run(["/usr/bin/ssh", "-G"] + options(sharesConnection: false) + [destination(host)], at: Place("/"))
+        return (output ?? "").split(separator: "\n").reduce(into: [:]) { settings, line in
+            let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+            if parts.count == 2 { settings[parts[0], default: []].append(parts[1]) }
+        }
     }
 
     /// Names in the user's SSH config that stand for one machine rather than a pattern.

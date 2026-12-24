@@ -96,24 +96,20 @@ enum Launcher {
             guard let base = URLComponents(string: SSH.destination(host)) else { break }
             (address.scheme, address.user, address.host, address.port) = (base.scheme, base.user, base.host, base.port)
         case .terminal, .localOnly:
-            return try sessionScript(host: host, path: place.path)
+            let session = "cd \(Shell.quoted(place.path)) && exec \"$SHELL\" -l"
+            return try terminalScript(named: (place.path as NSString).lastPathComponent,
+                                      "exec /usr/bin/ssh -t \(Shell.quoted(SSH.destination(host))) \(Shell.quoted(session))")
         }
         guard let url = address.url else { throw CommandError(message: "\(target.name) can’t open \(place.id).") }
         return url
     }
 
     /// Terminals run a .command file as it is, without needing permission to be controlled by Flash.
-    static func sessionScript(host: String, path: String) throws -> URL {
+    private static func terminalScript(named name: String, _ body: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Flash-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let file = folder.appending(path: "\((path as NSString).lastPathComponent).command")
-        let remote = "cd \(Shell.quoted(path)) && exec \"$SHELL\" -l"
-        try """
-            #!/bin/sh
-            rm -rf \(Shell.quoted(folder.path(percentEncoded: false)))
-            exec /usr/bin/ssh -t \(Shell.quoted(SSH.destination(host))) \(Shell.quoted(remote))
-
-            """.write(to: file, atomically: true, encoding: .utf8)
+        let file = folder.appending(path: "\(name).command")
+        try "#!/bin/sh\nrm -rf \(Shell.quoted(folder.path(percentEncoded: false)))\n\(body)\n".write(to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path(percentEncoded: false))
         return file
     }
