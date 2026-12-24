@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash: all your Git worktrees, in the menu bar</title>
+<meta name="description" content="A Mac menu bar app that shows every Git worktree in your projects, what’s running in each one, and how fast.">
+<meta property="og:title" content="Flash: all your Git worktrees, in the menu bar">
+<meta property="og:description" content="See what’s running in each worktree, and how fast. Free for Mac.">
+<meta property="og:image" content="https://afeefuddin.github.io/flash/site/share.jpg">
+<meta property="og:url" content="https://afeefuddin.github.io/flash/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.png">
+<style>
+:root { --ink: #1d1d1f; --soft: #6e6e73; --card: #f5f5f7; }
+* { box-sizing: border-box; margin: 0; }
+body { color: var(--ink); background: #fff; font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+img, video { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid #0071e3; outline-offset: 3px; }
+.wrap { width: min(1080px, 100% - 40px); margin-inline: auto; }
+h1, h2 { font-weight: 700; letter-spacing: -.03em; line-height: 1.07; text-wrap: balance; }
+p { color: var(--soft); text-wrap: balance; }
+
+header { display: flex; align-items: center; gap: 24px; height: 72px; }
+.logo { display: flex; align-items: center; gap: 9px; margin-right: auto; font-weight: 650; font-size: 18px; letter-spacing: -.01em; text-decoration: none; }
+header a:not(.logo, .button) { color: var(--soft); font-size: 15px; text-decoration: none; }
+header a:not(.logo, .button):hover { color: var(--ink); }
+.button { display: inline-block; padding: 13px 26px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 600; line-height: 1.3; text-decoration: none; transition: background .15s; }
+.button:hover { background: #000; }
+header .button { padding: 8px 16px; font-size: 14px; }
+
+.hero { padding: 72px 0 64px; text-align: center; }
+h1 { max-width: 12.5em; margin: auto; font-size: clamp(40px, 6.4vw, 68px); }
+.hero p { max-width: 29em; margin: 22px auto 32px; font-size: clamp(18px, 2vw, 21px); line-height: 1.45; }
+.hero small, .end small { display: block; margin-top: 16px; font-size: 14px; color: var(--soft); }
+
+.shot { position: relative; display: grid; place-items: center; padding: clamp(24px, 6.5vw, 76px) 6%; border-radius: 28px; overflow: hidden; background: url(site/wall.webp) center / cover; }
+.shot::before { content: ""; position: absolute; inset: 0; opacity: .4; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.shot img { position: relative; width: 660px; filter: drop-shadow(0 24px 44px rgb(0 0 0 / .45)); }
+
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+.card { padding: 44px 44px 0; border-radius: 28px; background: var(--card); overflow: hidden; }
+.card h2 { font-size: clamp(24px, 2.8vw, 30px); letter-spacing: -.022em; line-height: 1.15; }
+.card p { max-width: 34em; margin: 10px 0 34px; }
+.wide { grid-column: 1 / -1; padding-bottom: 44px; text-align: center; }
+.wide p { margin-inline: auto; }
+.row { border-radius: 14px; background: #0f0f0f; overflow: hidden; }
+.crop { aspect-ratio: 1120 / 590; overflow: hidden; }
+
+.film { margin-top: 110px; text-align: center; }
+.film h2, .end h2 { font-size: clamp(32px, 4.6vw, 48px); }
+video { width: 100%; margin-top: 36px; border-radius: 28px; background: #0b2f6e; }
+
+.end { padding: 120px 0 110px; text-align: center; }
+.end img { margin: 0 auto 22px; }
+.end .button { margin-top: 28px; }
+.end p { max-width: 35em; margin: 28px auto 0; font-size: 15px; }
+.end p b { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 720px) {
+  .hero { padding: 48px 0 44px; }
+  .shot, .card, video { border-radius: 20px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 30px 24px 0; } .wide { padding-bottom: 30px; }
+  .row img { width: 178%; max-width: none; margin-left: -78%; }
+  .film { margin-top: 80px; } .end { padding: 90px 0 80px; }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a class="logo" href="./"><img src="site/icon.png" width="30" height="30" alt="">Flash</a>
+  <a href="https://github.com/afeefuddin/flash">GitHub</a>
+  <a class="button" href="https://github.com/afeefuddin/flash/releases/latest/download/Flash.dmg">Download</a>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <h1>All your Git worktrees, in the menu bar</h1>
+    <p>See every worktree in your projects, what’s running in each one, and how fast.</p>
+    <a class="button" href="https://github.com/afeefuddin/flash/releases/latest/download/Flash.dmg">Download for Mac</a>
+    <small>Free. macOS 15 or later.</small>
+  </div>
+
+  <div class="shot"><img src="site/app.webp" width="1400" height="1288" alt="Flash showing a project’s seven worktrees as branches off main, with CPU, memory, ports and response times for the three that are running."></div>
+
+  <div class="cards">
+    <section class="card wide">
+      <h2>Know what’s running</h2>
+      <p>Changes, CPU, memory, port and response time for every worktree, in one row.</p>
+      <div class="row"><img src="site/row.webp" width="2220" height="220" alt="The feature/search worktree: 3 changes, 33% CPU, 438.3 MB of memory, on port 4311, answering in 43 ms."></div>
+    </section>
+    <section class="card">
+      <h2>Clean up in seconds</h2>
+      <p>Flash finds the worktrees you’ve finished with and asks before deleting them.</p>
+      <div class="crop"><img src="site/clean.webp" width="1120" height="1003" alt="The Clean Up Worktrees screen, with merged worktrees already selected."></div>
+    </section>
+    <section class="card">
+      <h2>Works over SSH</h2>
+      <p>Add projects from your servers and see them next to the ones on your Mac.</p>
+      <div class="crop"><img src="site/server.webp" width="1120" height="614" alt="A project on a server called devbox, with two worktrees running."></div>
+    </section>
+  </div>
+
+  <section class="film">
+    <h2>See it in action</h2>
+    <video controls playsinline preload="none" poster="site/poster.webp" width="1920" height="1080" aria-label="Flash demo, 36 seconds, with music and on-screen captions" src="site/demo.mp4"></video>
+  </section>
+
+  <section class="end">
+    <img src="site/icon.png" width="84" height="84" alt="">
+    <h2>Get Flash</h2>
+    <a class="button" href="https://github.com/afeefuddin/flash/releases/latest/download/Flash.dmg">Download for Mac</a>
+    <p>macOS blocks Flash the first time, because it isn’t notarized by Apple. To open it, go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p>
+  </section>
+</main>
+</body>
+</html>

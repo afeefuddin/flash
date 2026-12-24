@@ -4,6 +4,8 @@
 
 A Mac menu bar app that shows every Git worktree in your projects, what's running in each one, and how fast.
 
+**[Website and demo video](https://afeefuddin.github.io/flash/)**
+
 ## What it does
 
 - Draws each worktree as a branch off your main branch. Further left means further behind.
