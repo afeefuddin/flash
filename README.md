@@ -17,7 +17,7 @@ A Mac menu bar app that shows every Git worktree in your projects, what's runnin
 
 You need macOS 15 or later.
 
-1. Download `Flash.zip` from the [latest release](https://github.com/afeefuddin/flash/releases/latest), unzip it, and move Flash to your Applications folder.
+1. Download [`Flash.dmg`](https://github.com/afeefuddin/flash/releases/latest/download/Flash.dmg), open it, and drag Flash to Applications.
 2. Open Flash. macOS will block it, because the app isn't notarized by Apple.
 3. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You only do this once per download.
 
